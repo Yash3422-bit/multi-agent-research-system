@@ -315,7 +315,7 @@ This report presents the research findings, evidence-based analysis, key insight
 *References collected: {reference_count}*
 """
 
-    output_dir = Path(r"D:\Multi-Agent Research System\outputs")
+    output_dir = Path(__file__).resolve().parent.parent / "outputs"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")

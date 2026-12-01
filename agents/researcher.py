@@ -74,9 +74,17 @@ def is_relevant_source(source: dict) -> bool:
 
 
 def classify_source(source):
-    """Classify a source using its URL and title as simple heuristics."""
-    url = source.get("url", "").lower()
-    title = source.get("title", "").lower()
+    """Classify sources using their actual hostname and title."""
+    raw_url = str(source.get("url", "")).strip()
+    title = str(source.get("title", "")).lower()
+
+    parsed_url = urlparse(
+        raw_url if "://" in raw_url else f"https://{raw_url}"
+    )
+    host = (parsed_url.hostname or "").lower().rstrip(".")
+
+    def matches_domain(domain):
+        return host == domain or host.endswith("." + domain)
 
     academic_domains = (
         "arxiv.org",
@@ -86,7 +94,6 @@ def classify_source(source):
         "springer.com",
         "sciencedirect.com",
         "nature.com",
-        "journals.",
     )
 
     official_domains = (
@@ -99,11 +106,38 @@ def classify_source(source):
         "openai.com",
     )
 
-    if any(domain in url for domain in academic_domains):
+    possible_research_domains = (
+        "researchgate.net",
+        "ijcrt.org",
+        "ijsci.com",
+        "ijprems.com",
+        "mantechpublications.com",
+    )
+
+    blog_domains = (
+        "medium.com",
+        "dev.to",
+        "wordpress.com",
+        "substack.com",
+    )
+
+    if any(matches_domain(domain) for domain in academic_domains):
         return "academic_or_research"
 
-    if any(domain in url for domain in official_domains):
+    if any(matches_domain(domain) for domain in official_domains):
         return "official_documentation"
+
+    if any(
+        matches_domain(domain)
+        for domain in possible_research_domains
+    ):
+        return "possible_research"
+
+    if any(matches_domain(domain) for domain in blog_domains):
+        return "technical_blog"
+
+    if "blog" in host.split("."):
+        return "technical_blog"
 
     if any(term in title for term in (
         "research paper",
@@ -113,15 +147,7 @@ def classify_source(source):
     )):
         return "possible_research"
 
-    if any(term in url for term in (
-        "blog",
-        "medium.com",
-        "dev.to",
-    )):
-        return "technical_blog"
-
     return "other_or_unverified"
-
 
 
 def assess_source_quality(source):
