@@ -1,0 +1,314 @@
+﻿"""Researcher Agent: searches the web and extracts relevant research findings."""
+
+import os
+import re
+import time
+from pathlib import Path
+from urllib.parse import urlparse, unquote
+
+from dotenv import load_dotenv
+from langchain_ollama import ChatOllama
+from langchain_tavily import TavilySearch
+
+from graph.state import ResearchState
+
+
+load_dotenv(dotenv_path=Path(__file__).resolve().parent.parent / ".env")
+
+
+def normalize_text(value: str) -> str:
+    """Normalize text for duplicate detection."""
+    value = unquote(str(value)).lower()
+    value = re.sub(r"[^a-z0-9]+", " ", value)
+    return " ".join(value.split())
+
+
+def get_source_identity(source: dict) -> str:
+    """Identify duplicate sources using URL and title information."""
+    url = source.get("url", "").lower()
+    title = normalize_text(source.get("title", ""))
+
+    # Recognize equivalent arXiv HTML and ar5iv versions.
+    arxiv_match = re.search(r"(?:arxiv\.org|ar5iv\.labs\.arxiv\.org)/(?:html/)?(\d{4}\.\d{4,5})", url)
+
+    if arxiv_match:
+        return f"arxiv:{arxiv_match.group(1)}"
+
+    if title:
+        return f"title:{title}"
+
+    parsed = urlparse(url)
+    return f"url:{parsed.netloc}{parsed.path.rstrip('/')}"
+
+
+def is_relevant_source(source: dict) -> bool:
+    """Check whether a source is relevant to AI and software engineering."""
+    title = normalize_text(source.get("title", ""))
+    content = normalize_text(source.get("content", ""))
+    combined = f"{title} {content}"
+
+    relevant_terms = [
+        "software engineering",
+        "software development",
+        "software developer",
+        "coding agent",
+        "code generation",
+        "code review",
+        "automated testing",
+        "software testing",
+        "debugging",
+        "programming",
+        "code repository",
+        "github",
+        "multi agent",
+        "multiagent",
+        "large language model",
+        "llm agent",
+        "agentic",
+        "devops",
+        "software maintenance",
+    ]
+
+    return any(term in combined for term in relevant_terms)
+
+
+
+def classify_source(source):
+    """Classify a source using its URL and title as simple heuristics."""
+    url = source.get("url", "").lower()
+    title = source.get("title", "").lower()
+
+    academic_domains = (
+        "arxiv.org",
+        "doi.org",
+        "acm.org",
+        "ieeexplore.ieee.org",
+        "springer.com",
+        "sciencedirect.com",
+        "nature.com",
+        "journals.",
+    )
+
+    official_domains = (
+        "docs.python.org",
+        "developer.mozilla.org",
+        "learn.microsoft.com",
+        "cloud.google.com",
+        "docs.github.com",
+        "nist.gov",
+        "openai.com",
+    )
+
+    if any(domain in url for domain in academic_domains):
+        return "academic_or_research"
+
+    if any(domain in url for domain in official_domains):
+        return "official_documentation"
+
+    if any(term in title for term in (
+        "research paper",
+        "conference paper",
+        "journal article",
+        "preprint",
+    )):
+        return "possible_research"
+
+    if any(term in url for term in (
+        "blog",
+        "medium.com",
+        "dev.to",
+    )):
+        return "technical_blog"
+
+    return "other_or_unverified"
+
+
+
+def assess_source_quality(source):
+    """Assign a preliminary quality label using source classification."""
+    source_type = source.get("source_type", "other_or_unverified")
+
+    quality_labels = {
+        "academic_or_research": "potentially_reliable",
+        "official_documentation": "potentially_reliable",
+        "possible_research": "needs_review",
+        "technical_blog": "needs_review",
+        "other_or_unverified": "unverified",
+    }
+
+    return quality_labels.get(source_type, "unverified")
+
+
+def researcher_agent(state: ResearchState) -> dict:
+    """Search the web and summarize relevant information."""
+
+    start_time = time.perf_counter()
+    question = state["research_question"]
+
+    print("\n[Researcher] Starting Research Agent...", flush=True)
+
+    # Step 1: Prepare search queries.
+    queries = state.get("research_plan") or [question]
+    queries = queries[:3]
+
+    print(f"[Researcher] Total search queries: {len(queries)}", flush=True)
+
+    # Step 2: Initialize Tavily.
+    search_tool = TavilySearch(
+        max_results=5,
+        topic="general",
+        search_depth="basic",
+    )
+
+    sources = []
+    seen_sources = set()
+    seen_urls = set()
+
+    # Step 3: Search the web.
+    for index, query in enumerate(queries, start=1):
+        search_start = time.perf_counter()
+
+        print(
+            f"\n[Researcher] Searching query {index}/{len(queries)}...",
+            flush=True,
+        )
+
+        response = search_tool.invoke({"query": query})
+        search_time = time.perf_counter() - search_start
+
+        if response.get("error"):
+            raise RuntimeError(str(response["error"]))
+
+        results = response.get("results", [])
+
+        for result in results:
+            url = result.get("url", "").strip()
+
+            if not url or url in seen_urls:
+                continue
+
+            seen_urls.add(url)
+
+            source = {
+                "title": result.get("title", "Untitled"),
+                "url": url,
+                "content": result.get("content", ""),
+            }
+
+            source["source_type"] = classify_source(source)
+            source["source_quality"] = assess_source_quality(source)
+
+            if not is_relevant_source(source):
+                continue
+
+            identity = get_source_identity(source)
+
+            if identity in seen_sources:
+                continue
+
+            seen_sources.add(identity)
+            sources.append(source)
+
+        print(
+            f"[Researcher] Query {index} completed in {search_time:.2f}s"
+            f" | Raw results: {len(results)}"
+            f" | Relevant unique sources: {len(sources)}",
+            flush=True,
+        )
+
+    if not sources:
+        message = (
+            "No sufficiently relevant sources were found. "
+            "Try a broader or more specific research question."
+        )
+
+        print(f"[Researcher] {message}", flush=True)
+
+        return {
+            "sources": [],
+            "research_findings": [],
+            "errors": [message],
+        }
+
+    # Step 4: Prepare a compact set of sources for Ollama.
+    selected_sources = sources[:8]
+
+    source_text = "\n\n".join(
+        f"Title: {source['title']}\n"
+        f"URL: {source['url']}\n"
+        f"Content: {source['content'][:600]}"
+        for source in selected_sources
+    )
+
+    print(
+        f"\n[Researcher] Prepared {len(selected_sources)} selected sources for Ollama.",
+        flush=True,
+    )
+
+    # Step 5: Initialize Ollama.
+    model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+    base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+
+    llm = ChatOllama(
+        model=model,
+        base_url=base_url,
+        temperature=0,
+        num_predict=700,
+    )
+
+    # Step 6: Generate focused research findings.
+    prompt = f"""
+You are a professional AI and Software Engineering Researcher.
+
+Research question:
+{question}
+
+Web search sources:
+{source_text}
+
+STRICT RESEARCH INSTRUCTIONS:
+
+1. Focus specifically on multi-agent AI systems in software development.
+2. Discuss coding agents, code generation, code review, debugging,
+   automated testing, DevOps, and software maintenance where supported.
+3. Explain limitations such as coordination, reliability, code conflicts,
+   security, evaluation, latency, and computational cost where supported.
+4. Do not include unrelated applications such as healthcare or general
+   business automation unless directly relevant to the research question.
+5. Use only facts supported by the supplied sources.
+6. Never invent statistics, experiments, quotations, or source details.
+7. Distinguish research papers and preprints from general web articles
+   when the source information makes this possible.
+8. Cite the actual source URLs next to relevant claims.
+9. If the sources do not provide enough evidence, explicitly say so.
+10. Do not claim that a source is peer-reviewed unless verified.
+
+Write structured Markdown with clear headings and concise explanations.
+"""
+
+    print(
+        f"[Researcher] Sending information to Ollama ({model})...",
+        flush=True,
+    )
+
+    llm_start = time.perf_counter()
+    response = llm.invoke(prompt)
+    llm_time = time.perf_counter() - llm_start
+
+    findings = response.content
+
+    total_time = time.perf_counter() - start_time
+
+    print(f"\n[Researcher] Ollama completed in {llm_time:.2f}s", flush=True)
+    print(f"[Researcher] Total execution time: {total_time:.2f}s", flush=True)
+    print("[Researcher] Research Agent completed successfully.", flush=True)
+
+    return {
+        "sources": sources,
+        "research_findings": [findings],
+        "errors": [],
+    }
+
+
+
+

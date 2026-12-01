@@ -1,0 +1,15 @@
+﻿.venv/
+.env
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.sqlite
+outputs/*
+!outputs/.gitkeep
+
+# Local environment and IDE files
+.env.*
+!.env.example
+.vscode/
+.idea/
+*.backup
