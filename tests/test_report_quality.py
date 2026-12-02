@@ -555,3 +555,85 @@ def test_analyst_prompt_uses_quality_scores_as_heuristics(monkeypatch):
     assert "calculated quality scores as heuristic hints only" in captured_prompts[0]
     assert "A high quality score does not prove" in captured_prompts[0]
     assert "A low quality score does not automatically" in captured_prompts[0]
+
+
+def test_analyst_skips_semantic_verification_in_basic_mode_by_default(monkeypatch):
+    monkeypatch.delenv("ENABLE_SEMANTIC_VERIFICATION", raising=False)
+    calls = []
+    chat_kwargs = []
+
+    def fake_invoke(prompt):
+        calls.append(prompt)
+        if len(calls) == 1:
+            return SimpleNamespace(
+                content=(
+                    "ANALYSIS:\n"
+                    "Agents help testing [1].\n"
+                    "KEY INSIGHTS:\n"
+                    "- Modular agents improve coverage [1].\n"
+                    "EVIDENCE GAPS:\n"
+                    "- More long-term data is needed.\n"
+                )
+            )
+        return SimpleNamespace(
+            content='{"results": [{"claim_id": 1, "verdict": "supported", "reason": "ok"}]}'
+        )
+
+    def fake_chat_ollama(**kwargs):
+        chat_kwargs.append(kwargs)
+        return SimpleNamespace(invoke=fake_invoke)
+
+    monkeypatch.setattr("agents.analyst.ChatOllama", fake_chat_ollama)
+
+    state = {
+        "research_question": "How do agents help testing?",
+        "research_findings": ["Agents automate test generation [1]."],
+        "sources": [{"title": "Paper", "url": "https://example.com", "content": "Agents help testing."}],
+    }
+
+    analyst_agent(state, config={"configurable": {"search_depth": "basic"}})
+    assert len(calls) == 1
+    assert chat_kwargs[-1]["keep_alive"] == "15m"
+    assert chat_kwargs[-1]["num_predict"] == 600
+
+    calls.clear()
+    analyst_agent(state, config={"configurable": {"search_depth": "advanced"}})
+    assert len(calls) == 2
+    assert chat_kwargs[-1]["num_predict"] == 900
+
+
+def test_analyst_semantic_verification_respects_env_override(monkeypatch):
+    calls = []
+
+    def fake_invoke(prompt):
+        calls.append(prompt)
+        if len(calls) == 1:
+            return SimpleNamespace(
+                content=(
+                    "ANALYSIS:\n"
+                    "Agents help testing [1].\n"
+                    "KEY INSIGHTS:\n"
+                    "- Insight [1].\n"
+                    "EVIDENCE GAPS:\n"
+                    "- Gap exists.\n"
+                )
+            )
+        return SimpleNamespace(
+            content='{"results": [{"claim_id": 1, "verdict": "supported", "reason": "ok"}]}'
+        )
+
+    monkeypatch.setattr("agents.analyst.ChatOllama", lambda **kwargs: SimpleNamespace(invoke=fake_invoke))
+    state = {
+        "research_question": "How do agents help testing?",
+        "research_findings": ["Agents automate test generation [1]."],
+        "sources": [{"title": "Paper", "url": "https://example.com", "content": "Agents help testing."}],
+    }
+
+    monkeypatch.setenv("ENABLE_SEMANTIC_VERIFICATION", "true")
+    analyst_agent(state, config={"configurable": {"search_depth": "basic"}})
+    assert len(calls) == 2
+
+    calls.clear()
+    monkeypatch.setenv("ENABLE_SEMANTIC_VERIFICATION", "false")
+    analyst_agent(state, config={"configurable": {"search_depth": "advanced"}})
+    assert len(calls) == 1

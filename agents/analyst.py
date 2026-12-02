@@ -1,4 +1,4 @@
-﻿"""Analyst Agent: analyzes research findings using source evidence."""
+"""Analyst Agent: analyzes research findings using source evidence."""
 
 import json
 import os
@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from dotenv import load_dotenv
+from langchain_core.runnables import RunnableConfig
 from langchain_ollama import ChatOllama
 
 from graph.state import ResearchState
@@ -16,7 +17,7 @@ load_dotenv(dotenv_path=Path(__file__).resolve().parent.parent / ".env")
 
 
 
-def _format_source_entries(sources):
+def _format_source_entries(sources, *, excerpt_chars: int = 450):
     """Format source evidence while preserving original reference numbers."""
     source_entries = []
 
@@ -50,7 +51,7 @@ def _format_source_entries(sources):
             f"Calculated quality label: {quality_label}\n"
             f"Score breakdown: relevance={relevance_score}, "
             f"credibility={credibility_score}, evidence={evidence_score}\n"
-            f"Evidence excerpt: {content[:450]}"
+            f"Evidence excerpt: {content[:excerpt_chars]}"
         )
 
     return "\n\n".join(source_entries)
@@ -260,10 +261,27 @@ Rules:
         )
         return warnings
 
-def analyst_agent(state: ResearchState) -> dict:
+def _should_run_semantic_verification(config: RunnableConfig | None, search_depth: str) -> bool:
+    """Decide whether to run the extra LLM claim-verification pass."""
+    setting = os.getenv("ENABLE_SEMANTIC_VERIFICATION", "auto").strip().lower()
+    if setting in {"1", "true", "yes", "on"}:
+        return True
+    if setting in {"0", "false", "no", "off"}:
+        return False
+    explicit_depth = bool((config or {}).get("configurable", {}).get("search_depth"))
+    if explicit_depth and search_depth == "basic":
+        return False
+    return True
+
+
+def analyst_agent(state: ResearchState, config: RunnableConfig | None = None) -> dict:
     """Analyze research findings and connect insights to source evidence."""
 
     start_time = time.time()
+
+    configurable = (config or {}).get("configurable", {})
+    raw_depth = str(configurable.get("search_depth", "basic")).strip().lower()
+    search_depth = raw_depth if raw_depth in {"basic", "advanced"} else "basic"
 
     question = state.get("research_question", "")
     findings = state.get("research_findings", [])
@@ -291,19 +309,27 @@ def analyst_agent(state: ResearchState) -> dict:
         if item is not None and str(item).strip()
     )
 
-    source_text = _format_source_entries(sources)
+    excerpt_chars = 350 if search_depth == "basic" else 450
+    source_text = _format_source_entries(sources, excerpt_chars=excerpt_chars)
 
     model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     base_url = os.getenv(
         "OLLAMA_BASE_URL",
         "http://localhost:11434",
     )
+    keep_alive = os.getenv("OLLAMA_KEEP_ALIVE", "15m")
+    default_predict = 600 if search_depth == "basic" else 900
+    try:
+        num_predict = max(100, int(os.getenv("OLLAMA_ANALYST_NUM_PREDICT", str(default_predict))))
+    except ValueError:
+        num_predict = default_predict
 
     llm = ChatOllama(
         model=model,
         base_url=base_url,
         temperature=0,
-        num_predict=1200,
+        num_predict=num_predict,
+        keep_alive=keep_alive,
     )
 
     prompt = f"""
@@ -371,7 +397,8 @@ STRICT RULES:
     response = llm.invoke(prompt)
     content = str(response.content)
     citation_warnings = _validate_analyst_citations(content, sources)
-    citation_warnings.extend(_verify_cited_claims(content, sources, llm))
+    if _should_run_semantic_verification(config, search_depth):
+        citation_warnings.extend(_verify_cited_claims(content, sources, llm))
 
     print("[Analyst] Processing model response...", flush=True)
 

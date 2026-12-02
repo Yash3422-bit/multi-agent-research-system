@@ -192,7 +192,9 @@ npm ci
 | `TAVILY_API_KEY` | `your_tavily_api_key_here` | **Required.** Tavily search key. |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama base URL for host Python runs. |
 | `CONTAINER_OLLAMA_BASE_URL` | `http://host.docker.internal:11434` | Ollama URL override inside Docker Compose (`http://ollama:11434` for `--profile ollama`). |
-| `OLLAMA_MODEL` | `qwen2.5:3b` | Ollama model used by Researcher and Analyst agents. |
+| `OLLAMA_MODEL` | `qwen2.5:3b` | Ollama model used by Researcher and Analyst agents (`llama3.2:1b` or `qwen2.5:1.5b` run ~2–3x faster on CPU). |
+| `OLLAMA_KEEP_ALIVE` | `15m` | Keeps the loaded Ollama model warm in memory across pipeline steps. |
+| `ENABLE_SEMANTIC_VERIFICATION` | `auto` | Controls 2nd Analyst LLM verification pass (`auto` skips in `basic` depth and runs in `advanced`; accepts `true`/`false`). |
 | `DATABASE_URL` | `sqlite:///./research_platform.db` | Local SQLAlchemy URL (SQLite fallback for host dev). |
 | `POSTGRES_USER` | `postgres` | PostgreSQL username for Compose. |
 | `POSTGRES_PASSWORD` | *Required for Compose* | PostgreSQL password; required via `${POSTGRES_PASSWORD:?...}` in `docker-compose.yml`. |

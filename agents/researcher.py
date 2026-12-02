@@ -406,11 +406,12 @@ def researcher_agent(
 
     # Step 4: Prepare a compact set of sources for Ollama.
     selected_sources = sources[:max_sources]
+    excerpt_limit = 400 if search_depth == "basic" else 600
 
     source_text = "\n\n".join(
         f"Title: {source['title']}\n"
         f"URL: {source['url']}\n"
-        f"Content: {source['content'][:600]}"
+        f"Content: {source['content'][:excerpt_limit]}"
         for source in selected_sources
     )
 
@@ -422,12 +423,19 @@ def researcher_agent(
     # Step 5: Initialize Ollama.
     model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    keep_alive = os.getenv("OLLAMA_KEEP_ALIVE", "15m")
+    default_predict = 500 if search_depth == "basic" else 700
+    try:
+        num_predict = max(100, int(os.getenv("OLLAMA_RESEARCHER_NUM_PREDICT", str(default_predict))))
+    except ValueError:
+        num_predict = default_predict
 
     llm = ChatOllama(
         model=model,
         base_url=base_url,
         temperature=0,
-        num_predict=700,
+        num_predict=num_predict,
+        keep_alive=keep_alive,
     )
 
     # Step 6: Generate focused research findings.
