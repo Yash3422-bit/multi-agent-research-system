@@ -1,4 +1,4 @@
-﻿"""LangGraph workflow connecting all three research agents."""
+"""LangGraph workflow connecting all three research agents."""
 
 from langgraph.graph import StateGraph, START, END
 
@@ -8,7 +8,7 @@ from agents.analyst import analyst_agent
 from agents.writer import writer_agent
 
 
-def build_research_graph():
+def build_research_graph(checkpointer=None):
     """Build and compile the multi-agent research workflow."""
 
     workflow = StateGraph(ResearchState)
@@ -25,4 +25,4 @@ def build_research_graph():
     workflow.add_edge("writer", END)
 
     # Compile the workflow
-    return workflow.compile()
+    return workflow.compile(checkpointer=checkpointer)

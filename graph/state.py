@@ -1,6 +1,6 @@
 ﻿"""Shared state definition for the Multi-Agent Research System."""
 
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 
 class ResearchState(TypedDict):
@@ -19,6 +19,8 @@ class ResearchState(TypedDict):
     key_insights: list[str]
 
     evidence_gaps: list[str]
+
+    citation_warnings: NotRequired[list[str]]
 
     final_report: str
 

@@ -1,0 +1,34 @@
+# Version control & CI
+.git
+.gitignore
+.github
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python virtual environments & caches
+.venv
+venv
+__pycache__
+*.py[cod]
+*.pyo
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Local databases, reports & logs
+*.sqlite
+*.sqlite*
+*.db
+outputs
+logs
+
+# Frontend & non-runtime files excluded from backend context
+frontend
+tests
+docker-compose*.yml
+README.md

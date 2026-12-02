@@ -1,9 +1,11 @@
-﻿.venv/
+.venv/
 .env
 __pycache__/
 .pytest_cache/
 *.py[cod]
 *.sqlite
+*.sqlite3
+*.db
 outputs/*
 !outputs/.gitkeep
 
@@ -13,3 +15,7 @@ outputs/*
 .vscode/
 .idea/
 *.backup
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/

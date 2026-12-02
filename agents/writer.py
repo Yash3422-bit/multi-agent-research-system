@@ -198,11 +198,50 @@ def _validate_citations(report, sources):
     }
 
 
+def _deduplicate_items(items):
+    """Remove duplicate text entries while preserving their original order."""
+    unique_items = []
+    seen = set()
+
+    for item in items:
+        cleaned = re.sub(r"\s+", " ", str(item)).strip()
+        key = cleaned.casefold()
+
+        if cleaned and key not in seen:
+            seen.add(key)
+            unique_items.append(cleaned)
+
+    return unique_items
+
+
+
+def _is_complete_sentence(item):
+    """Reject fragments that are unsuitable for evidence-gap reporting."""
+    text = str(item).strip()
+    return (
+        len(text.split()) >= 3
+        and text.endswith((".", "!", "?"))
+    )
+
+
 def writer_agent(state: ResearchState) -> dict:
     """Generate the final research report using Python only."""
     start_time = time.time()
 
     print("\n[Writer] Starting Improved Report Generator...", flush=True)
+
+    raw_citation_warnings = state.get("citation_warnings", [])
+    if raw_citation_warnings is None:
+        citation_warnings = []
+    elif isinstance(raw_citation_warnings, (list, tuple)):
+        citation_warnings = list(raw_citation_warnings)
+    else:
+        citation_warnings = [raw_citation_warnings]
+    citation_warnings = [
+        str(warning).strip()
+        for warning in citation_warnings
+        if warning is not None and str(warning).strip()
+    ]
 
     question = _clean_text(state.get("research_question")) or "Research Report"
     findings = _prepare_findings(state.get("research_findings"))
@@ -222,11 +261,11 @@ def writer_agent(state: ResearchState) -> dict:
     if not isinstance(evidence_gaps, list):
         evidence_gaps = [evidence_gaps] if evidence_gaps else []
 
-    insights = [str(item).strip() for item in insights if str(item).strip()]
+    insights = _deduplicate_items(insights)
+    evidence_gaps = _deduplicate_items(evidence_gaps)
     evidence_gaps = [
-        str(item).strip()
-        for item in evidence_gaps
-        if str(item).strip()
+        item for item in evidence_gaps
+        if _is_complete_sentence(item)
     ]
 
     if not analysis:
@@ -350,4 +389,5 @@ This report presents the research findings, evidence-based analysis, key insight
     return {
         "final_report": report,
         "errors": [],
+        "citation_warnings": citation_warnings,
     }

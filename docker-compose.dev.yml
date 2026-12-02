@@ -1,0 +1,41 @@
+# Development override for hot-reload backend and Vite dev server:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+
+services:
+  backend:
+    command:
+      [
+        "sh",
+        "-c",
+        "alembic upgrade head && exec uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload --proxy-headers --forwarded-allow-ips=\"*\"",
+      ]
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./agents:/app/agents
+      - ./graph:/app/graph
+      - ./tools:/app/tools
+      - ./backend:/app/backend
+      - ./outputs:/app/outputs
+
+  frontend:
+    image: node:22-alpine
+    build: !reset null
+    working_dir: /app
+    command: ["sh", "-c", "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"]
+    environment:
+      VITE_API_PROXY_TARGET: http://backend:8000
+    ports: !override
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5173/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  frontend_node_modules:

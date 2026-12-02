@@ -1,4 +1,4 @@
-﻿"""Researcher Agent: searches the web and extracts relevant research findings."""
+"""Researcher Agent: searches the web and extracts relevant research findings."""
 
 import os
 import re
@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse, unquote
 
 from dotenv import load_dotenv
+from langchain_core.runnables import RunnableConfig
 from langchain_ollama import ChatOllama
 from langchain_tavily import TavilySearch
 
@@ -41,35 +42,78 @@ def get_source_identity(source: dict) -> str:
     return f"url:{parsed.netloc}{parsed.path.rstrip('/')}"
 
 
-def is_relevant_source(source: dict) -> bool:
-    """Check whether a source is relevant to AI and software engineering."""
+_STOPWORDS = {
+    "what", "when", "where", "which", "who", "whom", "whose", "why", "how",
+    "the", "and", "for", "with", "about", "from", "into", "onto", "over",
+    "under", "between", "through", "during", "using", "based", "are", "was",
+    "were", "been", "being", "have", "has", "had", "does", "did", "can",
+    "could", "will", "would", "should", "may", "might", "must", "that",
+    "this", "these", "those", "their", "there", "here", "more", "most",
+    "some", "such", "than", "then", "also", "only", "very", "well",
+    "research", "question", "latest", "recent", "current", "new",
+    "developments", "applications", "limitations", "overview", "system",
+    "systems", "real", "world", "impact", "trends", "explain", "analyze",
+}
+
+_SHORT_DOMAIN_TOKENS = {"ai", "ml", "dl", "rl", "ui", "ux", "os", "vr", "ar", "3d", "5g", "6g", "ev"}
+
+
+def _extract_topic_keywords(question: str, research_plan: list[str] | None = None) -> set[str]:
+    """Extract meaningful normalized topic keywords from the question and plan."""
+    parts = [question]
+    if research_plan:
+        parts.extend(research_plan)
+    tokens = normalize_text(" ".join(parts)).split()
+    return {
+        tok
+        for tok in tokens
+        if tok not in _STOPWORDS and (len(tok) >= 3 or tok in _SHORT_DOMAIN_TOKENS)
+    }
+
+
+def is_relevant_source(
+    source: dict,
+    question: str = "",
+    research_plan: list[str] | None = None,
+) -> bool:
+    """Check whether a source is relevant to the research question or fallback SW terms."""
     title = normalize_text(source.get("title", ""))
     content = normalize_text(source.get("content", ""))
-    combined = f"{title} {content}"
+    combined = f"{title} {content}".strip()
+    if not combined:
+        return False
 
-    relevant_terms = [
-        "software engineering",
-        "software development",
-        "software developer",
-        "coding agent",
-        "code generation",
-        "code review",
-        "automated testing",
-        "software testing",
-        "debugging",
-        "programming",
-        "code repository",
-        "github",
-        "multi agent",
-        "multiagent",
-        "large language model",
-        "llm agent",
-        "agentic",
-        "devops",
-        "software maintenance",
-    ]
+    # Preserve original 1-argument behavior for existing callers/tests.
+    if not question.strip() and not research_plan:
+        relevant_terms = [
+            "software engineering",
+            "software development",
+            "software developer",
+            "coding agent",
+            "code generation",
+            "code review",
+            "automated testing",
+            "software testing",
+            "debugging",
+            "programming",
+            "code repository",
+            "github",
+            "multi agent",
+            "multiagent",
+            "large language model",
+            "llm agent",
+            "agentic",
+            "devops",
+            "software maintenance",
+        ]
+        return any(term in combined for term in relevant_terms)
 
-    return any(term in combined for term in relevant_terms)
+    keywords = _extract_topic_keywords(question, research_plan)
+    if not keywords:
+        return True
+
+    combined_tokens = set(combined.split())
+    return any(kw in combined_tokens or kw in combined for kw in keywords)
 
 
 
@@ -165,25 +209,122 @@ def assess_source_quality(source):
     return quality_labels.get(source_type, "unverified")
 
 
-def researcher_agent(state: ResearchState) -> dict:
+def _score_source_relevance(source, question="", research_plan=None):
+    """Score topic keyword coverage from 0 to 100."""
+    keywords = _extract_topic_keywords(question, research_plan)
+
+    if not keywords:
+        return 0
+
+    combined = normalize_text(
+        f"{source.get('title', '')} {source.get('content', '')}"
+    )
+    source_tokens = set(combined.split())
+    matched = sum(
+        1 for keyword in keywords
+        if keyword in source_tokens or keyword in combined
+    )
+
+    return round((matched / len(keywords)) * 100)
+
+
+def _score_source_credibility(source):
+    """Estimate domain credibility; this does not verify peer review."""
+    scores = {
+        "academic_or_research": 90,
+        "official_documentation": 85,
+        "possible_research": 65,
+        "technical_blog": 55,
+        "other_or_unverified": 35,
+    }
+    return scores.get(source.get("source_type"), 35)
+
+
+def _score_source_evidence(source):
+    """Estimate evidence completeness from content availability."""
+    content = str(source.get("content", "")).strip()
+
+    if not content:
+        return 0
+
+    score = 30
+
+    if len(content) >= 250:
+        score += 20
+    if len(content) >= 600:
+        score += 15
+    if len(content) >= 1200:
+        score += 15
+    if re.search(r"\d", content):
+        score += 10
+    if re.search(
+        r"\b(methodology|experiment|results|findings|dataset|benchmark|evaluation)\b",
+        content,
+        re.IGNORECASE,
+    ):
+        score += 10
+
+    return min(score, 100)
+
+
+def score_source_quality(source, question="", research_plan=None):
+    """Calculate transparent source-quality scores and a quality label."""
+    relevance = _score_source_relevance(
+        source, question, research_plan
+    )
+    credibility = _score_source_credibility(source)
+    evidence = _score_source_evidence(source)
+
+    overall = round(
+        relevance * 0.40
+        + credibility * 0.30
+        + evidence * 0.30
+    )
+
+    label = (
+        "high" if overall >= 75
+        else "medium" if overall >= 50
+        else "low"
+    )
+
+    return {
+        "relevance_score": relevance,
+        "credibility_score": credibility,
+        "evidence_score": evidence,
+        "quality_score": overall,
+        "quality_label": label,
+    }
+
+
+def researcher_agent(
+    state: ResearchState,
+    config: RunnableConfig | None = None,
+) -> dict:
     """Search the web and summarize relevant information."""
 
     start_time = time.perf_counter()
     question = state["research_question"]
 
+    configurable = (config or {}).get("configurable", {})
+    raw_depth = str(configurable.get("search_depth", "basic")).strip().lower()
+    search_depth = raw_depth if raw_depth in {"basic", "advanced"} else "basic"
+    max_queries = max(1, min(int(configurable.get("max_queries", 3)), 6))
+    max_results_per_query = max(1, min(int(configurable.get("max_results_per_query", 5)), 10))
+    max_sources = max(1, min(int(configurable.get("max_sources", 8)), 20))
+
     print("\n[Researcher] Starting Research Agent...", flush=True)
 
     # Step 1: Prepare search queries.
     queries = state.get("research_plan") or [question]
-    queries = queries[:3]
+    queries = queries[:max_queries]
 
     print(f"[Researcher] Total search queries: {len(queries)}", flush=True)
 
     # Step 2: Initialize Tavily.
     search_tool = TavilySearch(
-        max_results=5,
+        max_results=max_results_per_query,
         topic="general",
-        search_depth="basic",
+        search_depth=search_depth,
     )
 
     sources = []
@@ -223,8 +364,15 @@ def researcher_agent(state: ResearchState) -> dict:
 
             source["source_type"] = classify_source(source)
             source["source_quality"] = assess_source_quality(source)
+            source.update(
+                score_source_quality(
+                    source,
+                    question=question,
+                    research_plan=queries,
+                )
+            )
 
-            if not is_relevant_source(source):
+            if not is_relevant_source(source, question=question, research_plan=queries):
                 continue
 
             identity = get_source_identity(source)
@@ -257,7 +405,7 @@ def researcher_agent(state: ResearchState) -> dict:
         }
 
     # Step 4: Prepare a compact set of sources for Ollama.
-    selected_sources = sources[:8]
+    selected_sources = sources[:max_sources]
 
     source_text = "\n\n".join(
         f"Title: {source['title']}\n"
