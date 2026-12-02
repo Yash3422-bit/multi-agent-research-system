@@ -344,6 +344,8 @@ npm run test:e2e
 
 Automated CI in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs backend tests, Alembic upgrade/downgrade checks, frontend `lint`/`build`/`vitest`/`playwright`, Compose config validation, and Docker image builds on pushes and PRs to `main`.
 
+Automated CD in [.github/workflows/cd.yml](.github/workflows/cd.yml) runs on pushes to `main`, `v*` tags, or manual `workflow_dispatch` (never on pull requests), verifies backend & frontend tests, and publishes immutable `sha-` and `latest` tagged backend/frontend images to GitHub Container Registry (`ghcr.io`) using `GITHUB_TOKEN` (`packages: write`).
+
 ---
 
 ## 20. Troubleshooting
@@ -377,5 +379,5 @@ Automated CI in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs backen
 
 - User authentication, role-based access control, and per-user workspace isolation.
 - External distributed worker queue (e.g., Redis/Celery or ARQ) for horizontal scaling across multiple backend instances.
-- CD workflow integration with GitHub Environments and immutable SHA-tagged container publishing once a registry and deployment target are chosen.
+- Hosting deployment job (VPS/cloud rollout with GitHub Environments manual approval) building on the published `ghcr.io` images.
 - Streaming token-level agent output in addition to stage-level SSE workflow events.
