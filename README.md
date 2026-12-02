@@ -209,6 +209,11 @@ npm ci
 | `RUN_EMBEDDED_WORKER` | `true` | Enables embedded `ResearchWorker` inside FastAPI lifespan. |
 | `MAX_CONCURRENT_JOBS` | `1` | Worker concurrency limit. |
 | `WORKER_POLL_INTERVAL_SECONDS` | `0.5` | Database queue polling interval. |
+| `AUTH_ENABLED` | `false` | Enables workspace access-key authentication across API, SSE, and UI. |
+| `APP_ACCESS_KEY` | empty | Shared workspace passcode / Bearer key (`>= 8` chars required when `AUTH_ENABLED=true`). |
+| `APP_AUTH_SECRET` | empty | HMAC signing secret for persistent session cookies across backend restarts. |
+| `APP_AUTH_TTL_SECONDS` | `86400` | Signed session cookie lifetime in seconds (`24h` default). |
+| `APP_AUTH_COOKIE_SECURE` | `false` | Sets `Secure` attribute on session cookies (enable behind HTTPS). |
 | `LANGSMITH_TRACING` / `LANGSMITH_API_KEY` | `false` / empty | Optional LangSmith tracing integration. |
 
 ---
@@ -284,7 +289,10 @@ All endpoints are mounted under `/api/v1`:
 |---|---|
 | `GET /api/v1/health` | Fast container liveness check (`{"status": "ok"}`). |
 | `GET /api/v1/ready` | Checks PostgreSQL/SQLite, Ollama, configured model, and Tavily key (`200` / `503`). |
-| `GET /api/v1/dashboard/stats` | Aggregated counts and recent research activity. |
+| `GET /api/v1/auth/status` | Reports whether workspace authentication is enabled, configured, and active. |
+| `POST /api/v1/auth/login` | Validates `access_key` and sets an `HttpOnly` signed session cookie. |
+| `POST /api/v1/auth/logout` | Clears the workspace session cookie. |
+| `GET /api/v1/dashboard/stats` | Aggregated counts and recent research activity (protected when `AUTH_ENABLED=true`). |
 | `POST /api/v1/research` | Validates parameters and queues a background research job (`202 Accepted`). |
 | `GET /api/v1/research` | Lists research projects with `search`, `status`, `sort`, `limit`, and `offset`. |
 | `GET /api/v1/research/{research_id}` | Full project state including plan, sources, findings, analysis, and report. |
@@ -360,7 +368,7 @@ Automated CD in [.github/workflows/cd.yml](.github/workflows/cd.yml) runs on pus
 
 ## 21. Security Considerations
 
-- **No Built-In Authentication (Important Limitation):** This application currently operates as a **single-workspace workbench with no login, RBAC, or multi-tenant isolation**. Anyone who can reach the web UI or API can submit jobs (consuming Tavily API credits and Ollama compute), view all research history, and delete projects. **Never expose it directly to the public internet without placing an authentication gateway (e.g., OAuth2-Proxy, Reverse Proxy Auth, Cloudflare Access, or VPN) in front.**
+- **Built-In Access Gate & Single-Workspace Scope:** Set `AUTH_ENABLED=true`, `APP_ACCESS_KEY` (>= 8 chars), and `APP_AUTH_SECRET` before exposing the application beyond localhost. When enabled, `/api/v1/dashboard/*` and `/api/v1/research/*` (REST, SSE, and report downloads) fail closed (`401` / `503`) unless authenticated via the signed `HttpOnly` session cookie (`POST /api/v1/auth/login`) or `Authorization: Bearer <APP_ACCESS_KEY>`, with per-IP login failure throttling (`10` attempts / `60s`). Multi-user RBAC and per-user data isolation are not included; place HTTPS + reverse-proxy access control in front for multi-tenant internet exposure.
 - **Secret Hygiene:** `.env` is excluded via both `.gitignore` and `.dockerignore`; `Settings` marks `tavily_api_key`, `database_url`, and `langsmith_api_key` with `repr=False`.
 - **Container Hardening:** Backend runs as UID `1000` (`appuser`), frontend runs as unprivileged Nginx UID `101`, `backend` exposes no host port in default `docker-compose.yml`, and `POSTGRES_PASSWORD` has no insecure default fallback.
 - **Input & HTTP Protections:** Payload limit (`64 KB`), per-IP rate limiting (`240 req/60s` with Uvicorn `--proxy-headers`), explicit CORS origins (`FRONTEND_URL`), security headers (`nosniff`, `DENY`, `Referrer-Policy`), and sanitized Markdown rendering (`rehype-sanitize`).

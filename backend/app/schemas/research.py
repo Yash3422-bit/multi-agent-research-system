@@ -217,3 +217,17 @@ class ErrorResponse(BaseModel):
 
     error: str
     detail: str
+
+
+class AuthLoginRequest(BaseModel):
+    """Workspace access-key login request."""
+
+    access_key: str = Field(..., min_length=1, max_length=256)
+
+
+class AuthStatusResponse(BaseModel):
+    """Current workspace authentication state."""
+
+    auth_enabled: bool
+    authenticated: bool
+    configured: bool

@@ -1,4 +1,5 @@
 import type {
+  AuthStatusResponse,
   CancelResponse,
   DashboardStatsResponse,
   ReadyResponse,
@@ -25,6 +26,7 @@ export class ApiError extends Error {
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -33,6 +35,9 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
+    if (response.status === 401 && path !== "/auth/login") {
+      window.dispatchEvent(new Event("research-auth-expired"));
+    }
     let detail = `Request failed (${response.status})`;
     try {
       const parsed = (await response.json()) as { detail?: string; error?: string };
@@ -50,8 +55,32 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getAuthStatus: async (): Promise<AuthStatusResponse> => {
+    const response = await fetch(`${API_BASE}/auth/status`, {
+      credentials: "include",
+    });
+    if (response.status === 404) {
+      return { auth_enabled: false, authenticated: true, configured: true };
+    }
+    if (!response.ok) {
+      throw new ApiError(`Auth check failed (${response.status})`, response.status);
+    }
+    return (await response.json()) as AuthStatusResponse;
+  },
+
+  login: (accessKey: string) =>
+    requestJson<AuthStatusResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ access_key: accessKey }),
+    }),
+
+  logout: () =>
+    requestJson<AuthStatusResponse>("/auth/logout", {
+      method: "POST",
+    }),
+
   getReadiness: async (): Promise<ReadyResponse> => {
-    const response = await fetch(`${API_BASE}/ready`);
+    const response = await fetch(`${API_BASE}/ready`, { credentials: "include" });
     const data = (await response.json()) as ReadyResponse;
     return data;
   },

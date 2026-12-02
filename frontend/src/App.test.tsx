@@ -46,6 +46,13 @@ describe("Frontend Application Features (Phases 4 & 5)", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes("/auth/status")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ auth_enabled: false, authenticated: true, configured: true }),
+          };
+        }
         if (url.includes("/ready")) {
           return { ok: true, status: 200, json: async () => ({ status: "ready", checks: {} }) };
         }
@@ -135,7 +142,7 @@ describe("Frontend Application Features (Phases 4 & 5)", () => {
 
   it("validates New Research form inputs before submission", async () => {
     renderAt("/new");
-    const submitBtn = screen.getByRole("button", { name: /start research/i });
+    const submitBtn = await screen.findByRole("button", { name: /start research/i });
     fireEvent.click(submitBtn);
     expect(
       await screen.findByText(/research question must be at least 5 characters/i)

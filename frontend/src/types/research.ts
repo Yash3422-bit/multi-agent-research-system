@@ -126,3 +126,9 @@ export interface DashboardStatsResponse {
   reports_generated: number;
   recent_activity: ResearchResponse[];
 }
+
+export interface AuthStatusResponse {
+  auth_enabled: boolean;
+  authenticated: boolean;
+  configured: boolean;
+}

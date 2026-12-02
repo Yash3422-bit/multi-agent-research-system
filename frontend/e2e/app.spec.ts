@@ -487,4 +487,89 @@ test.describe("Multi-Agent Research Platform E2E", () => {
     await cancelBtn.click();
     await expect(page.getByRole("button", { name: /Cancelling\.\.\./i })).toBeDisabled();
   });
+
+  test("enforces login gate and logout when workspace authentication is enabled", async ({ page }) => {
+    let authenticated = false;
+
+    await page.route("**/api/v1/**", async (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+
+      if (path === "/api/v1/auth/status") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ auth_enabled: true, authenticated, configured: true }),
+        });
+      }
+      if (path === "/api/v1/auth/login" && req.method() === "POST") {
+        const body = req.postDataJSON() as { access_key?: string };
+        if (body.access_key === "e2e-passcode-99") {
+          authenticated = true;
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ auth_enabled: true, authenticated: true, configured: true }),
+          });
+        }
+        return route.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Invalid access key." }),
+        });
+      }
+      if (path === "/api/v1/auth/logout" && req.method() === "POST") {
+        authenticated = false;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ auth_enabled: true, authenticated: false, configured: true }),
+        });
+      }
+      if (!authenticated) {
+        return route.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Authentication required." }),
+        });
+      }
+      if (path === "/api/v1/ready") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ status: "ready", checks: { database: "ok" } }),
+        });
+      }
+      if (path === "/api/v1/dashboard/stats") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            total_projects: 0,
+            completed_projects: 0,
+            running_projects: 0,
+            failed_projects: 0,
+            total_sources_collected: 0,
+            reports_generated: 0,
+            recent_activity: [],
+          }),
+        });
+      }
+      return route.fulfill({ status: 404, body: "{}" });
+    });
+
+    await page.goto("/");
+    await expect(page.getByText("Workspace Authentication Required")).toBeVisible();
+
+    await page.getByLabel("Access Key").fill("bad-pass");
+    await page.getByRole("button", { name: "Sign In" }).click();
+    await expect(page.getByRole("alert")).toContainText("Invalid access key.");
+
+    await page.getByLabel("Access Key").fill("e2e-passcode-99");
+    await page.getByRole("button", { name: "Sign In" }).click();
+    await expect(page.getByText("Welcome to Multi-Agent Research Platform")).toBeVisible();
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByText("Workspace Authentication Required")).toBeVisible();
+  });
 });

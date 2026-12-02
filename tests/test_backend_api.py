@@ -174,3 +174,83 @@ def test_submit_research_runs_via_worker_without_leaking_secrets(tmp_path):
         assert body["sources"][0]["source_type"] == "official_documentation"
         assert "## 8. References" in body["final_report"]
         assert "tvly-test-secret-never-leak" not in detail.text
+
+
+def test_auth_fail_closed_when_misconfigured(tmp_path):
+    app = create_app(
+        _test_settings(tmp_path, auth_enabled=True, auth_access_key="short"),
+        start_worker=False,
+    )
+    with TestClient(app) as client:
+        status_resp = client.get("/api/v1/auth/status")
+        assert status_resp.status_code == 200
+        assert status_resp.json() == {
+            "auth_enabled": True,
+            "authenticated": False,
+            "configured": False,
+        }
+
+        stats_resp = client.get("/api/v1/dashboard/stats")
+        assert stats_resp.status_code == 503
+
+        login_resp = client.post("/api/v1/auth/login", json={"access_key": "short"})
+        assert login_resp.status_code == 503
+
+
+def test_auth_cookie_session_bearer_and_logout(tmp_path):
+    app = create_app(
+        _test_settings(
+            tmp_path,
+            auth_enabled=True,
+            auth_access_key="super-strong-passcode-123",
+            auth_session_secret="signing-secret-xyz",
+        ),
+        start_worker=False,
+    )
+    with TestClient(app) as client:
+        assert client.get("/api/v1/health").status_code == 200
+        assert client.get("/api/v1/dashboard/stats").status_code == 401
+        assert client.get("/api/v1/research").status_code == 401
+
+        bad_login = client.post("/api/v1/auth/login", json={"access_key": "wrong-passcode"})
+        assert bad_login.status_code == 401
+
+        good_login = client.post(
+            "/api/v1/auth/login",
+            json={"access_key": "super-strong-passcode-123"},
+        )
+        assert good_login.status_code == 200
+        assert good_login.json()["authenticated"] is True
+        assert "research_session" in client.cookies
+
+        assert client.get("/api/v1/dashboard/stats").status_code == 200
+        assert client.get("/api/v1/research").status_code == 200
+
+        logout_resp = client.post("/api/v1/auth/logout")
+        assert logout_resp.status_code == 200
+        assert logout_resp.json()["authenticated"] is False
+        assert client.get("/api/v1/dashboard/stats").status_code == 401
+
+        bearer_resp = client.get(
+            "/api/v1/dashboard/stats",
+            headers={"Authorization": "Bearer super-strong-passcode-123"},
+        )
+        assert bearer_resp.status_code == 200
+
+
+def test_auth_login_throttles_repeated_failures(tmp_path):
+    app = create_app(
+        _test_settings(
+            tmp_path,
+            auth_enabled=True,
+            auth_access_key="super-strong-passcode-123",
+            auth_session_secret="signing-secret-xyz",
+        ),
+        start_worker=False,
+    )
+    with TestClient(app) as client:
+        for _ in range(10):
+            resp = client.post("/api/v1/auth/login", json={"access_key": "wrong-pass"})
+            assert resp.status_code == 401
+        blocked = client.post("/api/v1/auth/login", json={"access_key": "super-strong-passcode-123"})
+        assert blocked.status_code == 429

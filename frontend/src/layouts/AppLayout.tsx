@@ -3,6 +3,7 @@ import {
   Bot,
   History,
   LayoutDashboard,
+  LogOut,
   Menu,
   PlusCircle,
   X,
@@ -12,6 +13,7 @@ import { NavLink, Outlet } from "react-router-dom";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useOptionalAuth } from "@/contexts/AuthContext";
 import { useReadiness } from "@/hooks/useReadiness";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +25,7 @@ const NAV_ITEMS = [
 
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const auth = useOptionalAuth();
   const { data: readiness, isLoading } = useReadiness();
 
   const readyBadge = React.useMemo(() => {
@@ -146,6 +149,18 @@ export function AppLayout() {
           <div className="flex items-center gap-2.5">
             {readyBadge}
             <ThemeToggle />
+            {auth?.status?.auth_enabled && auth.status.authenticated && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void auth.logout()}
+                aria-label="Sign out"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </Button>
+            )}
           </div>
         </header>
 

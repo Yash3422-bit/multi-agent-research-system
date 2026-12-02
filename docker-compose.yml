@@ -30,6 +30,11 @@ services:
       OLLAMA_BASE_URL: ${CONTAINER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       FRONTEND_URL: ${CONTAINER_FRONTEND_URL:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173}
       RUN_EMBEDDED_WORKER: ${RUN_EMBEDDED_WORKER:-true}
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      APP_ACCESS_KEY: ${APP_ACCESS_KEY:-}
+      APP_AUTH_SECRET: ${APP_AUTH_SECRET:-}
+      APP_AUTH_TTL_SECONDS: ${APP_AUTH_TTL_SECONDS:-86400}
+      APP_AUTH_COOKIE_SECURE: ${APP_AUTH_COOKIE_SECURE:-false}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

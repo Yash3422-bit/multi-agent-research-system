@@ -46,7 +46,7 @@ export function useResearchStream({
     const connect = () => {
       if (closed) return;
       const url = api.getEventsUrl(researchId, lastSeqRef.current);
-      source = new EventSource(url);
+      source = new EventSource(url, { withCredentials: true });
 
       source.onopen = () => {
         if (closed) return;

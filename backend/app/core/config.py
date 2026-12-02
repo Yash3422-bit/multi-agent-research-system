@@ -23,6 +23,14 @@ _PLACEHOLDER_TAVILY_KEYS = {
     "your_secret_value",
 }
 
+_PLACEHOLDER_ACCESS_KEYS = {
+    "",
+    "change_me",
+    "your_access_key_here",
+    "replace_with_strong_passcode",
+    "change_me_strong_access_key",
+}
+
 
 def _parse_int(raw: str | None, default: int) -> int:
     if raw is None or not raw.strip():
@@ -74,10 +82,21 @@ class Settings:
     worker_poll_interval_seconds: float = 0.5
     langsmith_tracing: bool = False
     langsmith_api_key: str = field(default="", repr=False)
+    auth_enabled: bool = False
+    auth_access_key: str = field(default="", repr=False)
+    auth_session_secret: str = field(default="", repr=False)
+    auth_session_ttl_seconds: int = 86400
+    auth_cookie_secure: bool = False
+    auth_cookie_name: str = "research_session"
 
     def has_tavily_key(self) -> bool:
         """Return True when a non-placeholder Tavily key is configured."""
         return self.tavily_api_key.strip() not in _PLACEHOLDER_TAVILY_KEYS
+
+    def has_valid_auth_config(self) -> bool:
+        """Return True when authentication is configured with a non-placeholder access key."""
+        cleaned = self.auth_access_key.strip()
+        return cleaned not in _PLACEHOLDER_ACCESS_KEYS and len(cleaned) >= 8
 
     @property
     def cors_origins(self) -> list[str]:
@@ -111,4 +130,15 @@ def get_settings() -> Settings:
         ),
         langsmith_tracing=_parse_bool(os.getenv("LANGSMITH_TRACING"), False),
         langsmith_api_key=os.getenv("LANGSMITH_API_KEY", "").strip(),
+        auth_enabled=_parse_bool(os.getenv("AUTH_ENABLED"), False),
+        auth_access_key=os.getenv("APP_ACCESS_KEY", "").strip(),
+        auth_session_secret=os.getenv("APP_AUTH_SECRET", "").strip(),
+        auth_session_ttl_seconds=max(
+            60, _parse_int(os.getenv("APP_AUTH_TTL_SECONDS"), 86400)
+        ),
+        auth_cookie_secure=_parse_bool(os.getenv("APP_AUTH_COOKIE_SECURE"), False),
+        auth_cookie_name=(
+            os.getenv("APP_AUTH_COOKIE_NAME", "research_session").strip()
+            or "research_session"
+        ),
     )

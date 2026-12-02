@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.api.v1 import api_v1_router
+from backend.app.core.auth import LoginFailureTracker, resolve_signing_key
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.database import create_db_engine, create_session_factory
 from backend.app.core.logging import configure_logging
@@ -67,13 +68,15 @@ def create_app(
     app.state.research_repository = repository
     app.state.research_service = service
     app.state.research_worker = worker
+    app.state.auth_signing_key = resolve_signing_key(resolved)
+    app.state.login_tracker = LoginFailureTracker()
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.cors_origins,
-        allow_credentials=False,
+        allow_credentials=resolved.auth_enabled,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Accept", "Last-Event-ID"],
+        allow_headers=["Content-Type", "Accept", "Last-Event-ID", "Authorization"],
     )
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(
