@@ -440,7 +440,7 @@ def researcher_agent(
 
     # Step 6: Generate focused research findings.
     prompt = f"""
-You are a professional AI and Software Engineering Researcher.
+You are a rigorous, evidence-driven Research Synthesizer.
 
 Research question:
 {question}
@@ -450,20 +450,14 @@ Web search sources:
 
 STRICT RESEARCH INSTRUCTIONS:
 
-1. Focus specifically on multi-agent AI systems in software development.
-2. Discuss coding agents, code generation, code review, debugging,
-   automated testing, DevOps, and software maintenance where supported.
-3. Explain limitations such as coordination, reliability, code conflicts,
-   security, evaluation, latency, and computational cost where supported.
-4. Do not include unrelated applications such as healthcare or general
-   business automation unless directly relevant to the research question.
-5. Use only facts supported by the supplied sources.
-6. Never invent statistics, experiments, quotations, or source details.
-7. Distinguish research papers and preprints from general web articles
-   when the source information makes this possible.
-8. Cite the actual source URLs next to relevant claims.
-9. If the sources do not provide enough evidence, explicitly say so.
-10. Do not claim that a source is peer-reviewed unless verified.
+1. Focus directly on answering the research question above using only facts supported by the supplied sources.
+2. Cover key concepts, real-world uses, evidence, limitations, challenges, and trade-offs relevant to the question where supported.
+3. Stay strictly on the topic of the research question and do not drift into unrelated domains.
+4. Never invent statistics, experiments, quotations, or source details.
+5. Distinguish research papers, official documentation, and general web articles when source information makes this possible.
+6. Cite the actual source URLs next to relevant claims.
+7. If the sources do not provide enough evidence, explicitly say so.
+8. Do not claim that a source is peer-reviewed unless verified.
 
 Write structured Markdown with clear headings and concise explanations.
 """

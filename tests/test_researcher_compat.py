@@ -308,3 +308,41 @@ def test_source_quality_label_thresholds(monkeypatch):
 
         assert scores["quality_score"] == expected_score
         assert scores["quality_label"] == expected_label
+
+
+def test_researcher_prompt_stays_general_for_any_topic():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    from agents.researcher import researcher_agent
+
+    fake_tavily = MagicMock()
+    fake_tavily.invoke.return_value = {
+        "results": [
+            {
+                "title": "Solid-State EV Battery Advances",
+                "url": "https://example.com/ev-batteries",
+                "content": "Solid-state electrolytes improve energy density and safety in EVs.",
+            }
+        ]
+    }
+    captured_prompts = []
+
+    def fake_invoke(prompt):
+        captured_prompts.append(prompt)
+        return SimpleNamespace(content="Solid-state batteries improve EV range and safety.")
+
+    fake_llm = SimpleNamespace(invoke=fake_invoke)
+
+    with patch("agents.researcher.TavilySearch", return_value=fake_tavily):
+        with patch("agents.researcher.ChatOllama", return_value=fake_llm):
+            researcher_agent(
+                {
+                    "research_question": "How do solid-state batteries improve electric vehicles?",
+                    "research_plan": ["solid-state batteries electric vehicles"],
+                }
+            )
+
+    assert len(captured_prompts) == 1
+    assert "solid-state batteries" in captured_prompts[0].lower()
+    assert "multi-agent ai systems in software development" not in captured_prompts[0].lower()
